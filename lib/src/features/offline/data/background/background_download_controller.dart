@@ -745,7 +745,7 @@ class BackgroundDownloadController with WidgetsBindingObserver {
     } finally {
       await lock.release();
       _controlCount--;
-      recordDiagnostic(
+      recordDetail(
         '[${DateTime.now().toIso8601String()}] offline-own: '
         'waitMs=$waitMs '
         'holdMs=${waitMs < 0 ? -1 : ownWatch.elapsedMilliseconds - waitMs} '

@@ -228,7 +228,7 @@ class _UpdatesPagedListState extends State<_UpdatesPagedList> {
       fetch: widget.refetchChapter,
     );
     // Local diagnostics: when a return to Updates refreshes read state.
-    recordDiagnostic(
+    recordDetail(
       '[${DateTime.now().toIso8601String()}] updates-refresh: '
       'manga=${mangaIds.length} chapters=${ids.length} '
       'read=[${[for (final c in chapters) if (c.user.isRead) c.id].join(',')}] '

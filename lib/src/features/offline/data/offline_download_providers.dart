@@ -2023,6 +2023,6 @@ String pageImageExt(String? contentType, List<int> bytes) {
 
 // Local diagnostics: progress writes and pushes, to time how soon a finished
 // chapter shows as read elsewhere.
-void _logProgress(String event) => recordDiagnostic(
+void _logProgress(String event) => recordDetail(
   '[${DateTime.now().toIso8601String()}] reader-progress: $event\n',
 );
