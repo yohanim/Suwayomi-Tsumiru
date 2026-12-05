@@ -357,6 +357,8 @@ Future<AsyncValue<void>> recordReadingProgress(
           chapterIds: [chapterId],
         )
       : null;
+  // Local diagnostics: how long a progress write waits behind earlier ones.
+  final queuedAt = Stopwatch()..start();
   return ref
       .read(offlineRuntimeStorageProvider.notifier)
       .track(
@@ -364,6 +366,10 @@ Future<AsyncValue<void>> recordReadingProgress(
           if (expectedGeneration != queue.generation) {
             return Future.value(const AsyncValue<void>.data(null));
           }
+          _logProgress(
+            'start chapterId=$chapterId page=$lastPageRead read=$isRead '
+            'queueMs=${queuedAt.elapsedMilliseconds}',
+          );
           return recordReadingProgressWithDependencies(
           offlineEnabled: offline,
           offlineDatabase: db,
@@ -415,6 +421,7 @@ Future<AsyncValue<void>> recordReadingProgressWithDependencies({
     }
   }
 
+  final progressWatch = Stopwatch()..start();
   // Reading forward changes position only until completion; mark-unread is a separate action.
   final bool? markRead = isRead ? true : null;
   final db = offlineDatabase;
@@ -425,6 +432,7 @@ Future<AsyncValue<void>> recordReadingProgressWithDependencies({
       isRead: markRead,
     );
   }
+  final localMs = progressWatch.elapsedMilliseconds;
   if (!current()) return const AsyncValue.data(null);
   final result = await AsyncValue.guard(
     () => repository.putChapter(
@@ -434,6 +442,11 @@ Future<AsyncValue<void>> recordReadingProgressWithDependencies({
           ? ChapterChange(lastPageRead: lastPageRead)
           : ChapterChange(lastPageRead: lastPageRead, isRead: markRead),
     ),
+  );
+  _logProgress(
+    'pushed chapterId=$chapterId page=$lastPageRead read=$isRead '
+    'localMs=$localMs pushMs=${progressWatch.elapsedMilliseconds - localMs} '
+    'error=${result.hasError ? result.error.runtimeType : '-'}',
   );
   if (!current()) return const AsyncValue.data(null);
   if (offlineEnabled && db != null && !result.hasError) {
@@ -2007,3 +2020,9 @@ String pageImageExt(String? contentType, List<int> bytes) {
   }
   return 'jpg';
 }
+
+// Local diagnostics: progress writes and pushes, to time how soon a finished
+// chapter shows as read elsewhere.
+void _logProgress(String event) => recordDiagnostic(
+  '[${DateTime.now().toIso8601String()}] reader-progress: $event\n',
+);

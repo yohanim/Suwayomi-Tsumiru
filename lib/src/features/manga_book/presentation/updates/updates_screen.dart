@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../constants/app_sizes.dart';
 import '../../../../routes/router_config.dart';
+import '../../../../utils/crash/diagnostics.dart';
 import '../../../../utils/crash/perf_timeline.dart';
 import '../../../../utils/extensions/custom_extensions.dart';
 import '../../../../utils/hooks/paging_controller_hook.dart';
@@ -217,6 +218,7 @@ class _UpdatesPagedListState extends State<_UpdatesPagedList> {
     bool freshWins = false,
   }) async {
     final startGeneration = widget.getGeneration();
+    final refreshWatch = Stopwatch()..start();
     final ids = [
       for (final row in widget.controller.items ?? <ChapterWithMangaDto>[])
         if (mangaIds.contains(row.mangaId)) row.id,
@@ -224,6 +226,13 @@ class _UpdatesPagedListState extends State<_UpdatesPagedList> {
     final chapters = await fetchChaptersInBatches(
       ids: ids,
       fetch: widget.refetchChapter,
+    );
+    // Local diagnostics: when a return to Updates refreshes read state.
+    recordDiagnostic(
+      '[${DateTime.now().toIso8601String()}] updates-refresh: '
+      'manga=${mangaIds.length} chapters=${ids.length} '
+      'read=[${[for (final c in chapters) if (c.user.isRead) c.id].join(',')}] '
+      'ms=${refreshWatch.elapsedMilliseconds}\n',
     );
     if (!widget.screenContext.mounted ||
         widget.getGeneration() != startGeneration) {

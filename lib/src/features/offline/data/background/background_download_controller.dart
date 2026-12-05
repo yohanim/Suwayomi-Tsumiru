@@ -451,7 +451,7 @@ class BackgroundDownloadController with WidgetsBindingObserver {
       final result = await _gateway.start();
       if (_isPaused() || _suppressRestarts || _controlCount > 0) {
         await _invalidateAttempt(attemptId);
-        if (await _gateway.isRunningService) _pauseWorker();
+        if (await _gateway.isRunningService) _pauseWorker('start-superseded');
         await _clearStall();
         return;
       }
@@ -645,7 +645,7 @@ class BackgroundDownloadController with WidgetsBindingObserver {
     });
     if (await _gateway.isRunningService) {
       // Let the worker self-stop; main-side stopService could interrupt a page write.
-      _pauseWorker();
+      _pauseWorker('user-pause');
     }
     await withOwnership(() async {});
   }
@@ -706,6 +706,12 @@ class BackgroundDownloadController with WidgetsBindingObserver {
       }
     }
 
+    // Local diagnostics: who takes the download lock, how long it waits and
+    // how long it holds it.
+    final ownCaller = _ownershipCaller();
+    final ownWatch = Stopwatch()..start();
+    var waitMs = -1;
+    var yielded = false;
     checkSession();
     final root = await _storageRoot();
     final lock = BackgroundDownloadLock(File('$root/.bg_lock'));
@@ -714,7 +720,10 @@ class BackgroundDownloadController with WidgetsBindingObserver {
       var acquired = await lock.acquire('control');
       if (!acquired) {
         await lock.requestYield();
-        if (_isAndroid() && await _gateway.isRunningService) _pauseWorker();
+        if (_isAndroid() && await _gateway.isRunningService) {
+          yielded = true;
+          _pauseWorker('ownership');
+        }
       }
       for (var i = 0; !acquired && i < 300; i++) {
         checkSession();
@@ -727,6 +736,7 @@ class BackgroundDownloadController with WidgetsBindingObserver {
       }
       await _mutationTail;
       checkSession();
+      waitMs = ownWatch.elapsedMilliseconds;
       return await runZoned(() async {
         final result = await action();
         await _publishQueue();
@@ -735,6 +745,12 @@ class BackgroundDownloadController with WidgetsBindingObserver {
     } finally {
       await lock.release();
       _controlCount--;
+      recordDiagnostic(
+        '[${DateTime.now().toIso8601String()}] offline-own: '
+        'waitMs=$waitMs '
+        'holdMs=${waitMs < 0 ? -1 : ownWatch.elapsedMilliseconds - waitMs} '
+        'yielded=$yielded from=$ownCaller\n',
+      );
       if (_controlCount == 0) await _applyHeldCompletions();
       if (_controlCount == 0 &&
           !_isPaused() &&
@@ -745,7 +761,11 @@ class BackgroundDownloadController with WidgetsBindingObserver {
     }
   }
 
-  void _pauseWorker() {
+  void _pauseWorker([String reason = '-']) {
+    recordDiagnostic(
+      '[${DateTime.now().toIso8601String()}] offline-own: pause-sent '
+      'reason=$reason\n',
+    );
     _yieldedService = true;
     _gateway.send({'op': 'pause'});
   }
@@ -1790,3 +1810,20 @@ void initForegroundTaskService() {
 }
 
 enum _PauseReason { wifi, server }
+
+// Local diagnostics: the first frames outside this file that asked for the
+// download lock.
+String _ownershipCaller() => StackTrace.current
+    .toString()
+    .split('\n')
+    .map((l) => l.replaceAll(RegExp(r'^#\d+\s+'), '').split(' (').first)
+    .where(
+      (l) =>
+          l.isNotEmpty &&
+          !l.startsWith('<') &&
+          !l.contains('_withOwnership') &&
+          !l.contains('withOwnership') &&
+          !l.contains('_ownershipCaller'),
+    )
+    .take(3)
+    .join(' < ');
