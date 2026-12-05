@@ -590,6 +590,20 @@ GraphQLClient graphQlSubscriptionClient(Ref ref) {
   }
 
   final reconnects = SocketReconnectPolicy();
+  // LOCAL diagnostics: each close with its code, age and address class.
+  final wsHost = Uri.tryParse(wsUrl)?.host ?? '';
+  final wsTarget =
+      RegExp(r'^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)').hasMatch(wsHost)
+      ? 'lan'
+      : 'public';
+  DateTime? wsOpenedAt;
+  String wsAge() => wsOpenedAt == null
+      ? 'unknown'
+      : '${(DateTime.now().difference(wsOpenedAt!).inMilliseconds / 1000).toStringAsFixed(1)}s';
+  void wsLog(String event) => recordDiagnostic(
+    '[${DateTime.now().toIso8601String()}] ws: $event after=${wsAge()} '
+    'target=$wsTarget\n',
+  );
   final payloadForConnect = initialPayload;
   final wsLink = ReleasableWebSocketLink(
     wsUrl,
@@ -606,6 +620,7 @@ GraphQLClient graphQlSubscriptionClient(Ref ref) {
             ? await payloadForConnect()
             : payloadForConnect;
         reconnects.attempted();
+        wsOpenedAt = DateTime.now();
         return payload;
       },
       headers: handshakeHeaders,
@@ -623,13 +638,22 @@ GraphQLClient graphQlSubscriptionClient(Ref ref) {
             if (ref.mounted) ref.invalidateSelf();
           });
         }
-        return reconnects.nextDelay();
+        final delay = reconnects.nextDelay();
+        wsLog(
+          'closed code=${code ?? 'none'} '
+          'reason="${(reason ?? '').replaceAll('"', "'")}" '
+          'retryIn=${delay.inSeconds}s',
+        );
+        return delay;
       },
     ),
   );
   // Close replaced sockets to avoid leaking connections; a subscription
   // reaching the released link afterwards must not reopen one.
-  ref.onDispose(() => unawaited(wsLink.release().catchError((_) {})));
+  ref.onDispose(() {
+    wsLog('disposed');
+    unawaited(wsLink.release().catchError((_) {}));
+  });
   // A socket backing off without a network reconnects as soon as one is
   // back, instead of waiting out up to two minutes.
   try {
