@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:gql/ast.dart' show OperationDefinitionNode;
 import 'package:graphql/client.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -155,8 +156,14 @@ var _perfInflight = 0;
 Link _perfLink(String Function() endpointLabel) =>
     Link.function((request, [forward]) {
       if (!PerfTimeline.inVerboseWindow) return forward!(request);
-      final op = request.operation.operationName ?? '?';
-      final endpoint = endpointLabel();
+      final op =
+          request.operation.operationName ??
+          request.operation.document.definitions
+              .whereType<OperationDefinitionNode>()
+              .firstOrNull
+              ?.name
+              ?.value ??
+          '?';
       final startedAt = PerfTimeline.elapsedMs;
       // LOCAL diagnostics: operations already in flight when this one starts.
       final inflight = _perfInflight++;
@@ -167,7 +174,9 @@ Link _perfLink(String Function() endpointLabel) =>
         _perfInflight--;
         PerfTimeline.recordRequest({
           'op': op,
-          'ep': endpoint,
+          // Read at the answer: a request sent at launch first waits for the
+          // endpoint selection.
+          'ep': endpointLabel(),
           'start': startedAt,
           'ms': PerfTimeline.elapsedMs - startedAt,
           'inflight': inflight,
