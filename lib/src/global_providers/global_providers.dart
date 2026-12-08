@@ -149,6 +149,8 @@ Link _sessionLink(bool Function() isCurrentSession) => Link.function((
   }
 });
 
+var _perfInflight = 0;
+
 /// Times each operation end to end (auth and retries included) during the launch window.
 Link _perfLink(String Function() endpointLabel) =>
     Link.function((request, [forward]) {
@@ -156,15 +158,19 @@ Link _perfLink(String Function() endpointLabel) =>
       final op = request.operation.operationName ?? '?';
       final endpoint = endpointLabel();
       final startedAt = PerfTimeline.elapsedMs;
+      // LOCAL diagnostics: operations already in flight when this one starts.
+      final inflight = _perfInflight++;
       var reported = false;
       void report(String result) {
         if (reported) return;
         reported = true;
+        _perfInflight--;
         PerfTimeline.recordRequest({
           'op': op,
           'ep': endpoint,
           'start': startedAt,
           'ms': PerfTimeline.elapsedMs - startedAt,
+          'inflight': inflight,
           'result': result,
         }, ok: !result.startsWith('error'));
       }

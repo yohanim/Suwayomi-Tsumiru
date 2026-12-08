@@ -92,7 +92,13 @@ class PerfTimeline {
       _failedRequests++;
       _failedMs += (fields['ms'] as int?) ?? 0;
     }
-    if (verbose) record('gql', fields);
+    if (verbose) {
+      record('gql', fields);
+    } else if (((fields['ms'] as int?) ?? 0) >= 1000) {
+      // LOCAL diagnostics: slow launch requests, to tell the network from
+      // the server when the library takes seconds on mobile data.
+      record('gql-slow', fields);
+    }
   }
 
   /// Counts one response body; its own line is kept only when [verbose].
@@ -101,7 +107,12 @@ class PerfTimeline {
     _bytes += (fields['bytes'] as int?) ?? 0;
     final decodeMs = (fields['decodeMs'] as int?) ?? 0;
     if (decodeMs > _maxDecodeMs) _maxDecodeMs = decodeMs;
-    if (verbose) record('gql-body', fields);
+    if (verbose) {
+      record('gql-body', fields);
+    } else if (((fields['bytes'] as int?) ?? 0) >= 100 * 1024) {
+      // LOCAL diagnostics: large launch responses, with their decode time.
+      record('gql-body-large', fields);
+    }
   }
 
   static int get elapsedMs => _clock.elapsedMilliseconds;
